@@ -18,6 +18,7 @@ The assistants inform teachers. They never make disciplinary decisions. Both put
 - [Documents](#documents)
 - [Editing the agents](#editing-the-agents)
 - [Admins](#admins)
+- [API for Pao AI](#api-for-pao-ai)
 - [Chat retention and privacy](#chat-retention-and-privacy)
 - [Backups](#backups)
 - [Upgrading Onyx](#upgrading-onyx)
@@ -103,7 +104,11 @@ All settings are in `.env`.
 | `POSTGRES_URL` | Your Postgres database: `postgresql://<user>:<password>@<host>:<port>/<database>` |
 | `POSTGRES_PASSWORD` | Only for the bundled Postgres (see below). Postgres reads it only when `data/postgres/` is empty. |
 | `USER_AUTH_SECRET`, `ENCRYPTION_KEY_SECRET` | Make each with `openssl rand -hex 32`. `ENCRYPTION_KEY_SECRET` encrypts the stored LLM key and SSO secret. |
-| `DEEPSEEK_API_KEY` | Adds the DeepSeek provider on first start. Onyx then keeps the key, encrypted, in its database. |
+| `DEEPSEEK_API_KEY` | The LLM key. The API server adds a provider named DeepSeek from it on first start, and keeps the key encrypted in its database. |
+| `DEEPSEEK_ENDPOINT` | Optional. An OpenAI-compatible base URL, such as a relay's `https://<host>/v1`. A full `.../chat/completions` URL also works. Default: `https://api.deepseek.com`. |
+| `DEEPSEEK_MODEL` | Optional. The model name at that endpoint. Default: `deepseek-flash`. |
+| `DEEPSEEK_MAX_INPUT_TOKENS` | Optional. The model's context window. Default: 1048576. |
+| `WEB_PORT` | Optional. The host port for the site. Default: 80. |
 | `WEB_DOMAIN` | `http://localhost` locally, `https://<domain>` in production. Must agree with the Entra redirect URI. |
 | `VALID_EMAIL_DOMAINS` | Email domains that can sign in. Empty allows all. |
 | `OIDC_PKCE_ENABLED` | Turns on PKCE for SSO sign-in |
@@ -117,7 +122,7 @@ The app does not start while a secret is still `changeme`.
 
 ## LLM provider (DeepSeek)
 
-Onyx connects to DeepSeek directly through its built-in OpenAI-compatible provider. The API server adds the provider on first start from `DEEPSEEK_API_KEY`, and stores the key encrypted in the database. To change the key or model later, or to add the provider manually:
+Onyx connects to DeepSeek, or any OpenAI-compatible relay, through its built-in OpenAI-compatible provider. On each start the API server adds the provider named DeepSeek from `DEEPSEEK_API_KEY`, `DEEPSEEK_ENDPOINT` and `DEEPSEEK_MODEL`, or brings it in line with them. To change the key, endpoint or model, edit `.env` and restart the API server. A deployment whose admin set up a different default provider is left alone. To add the provider manually instead:
 
 1. **Admin Panel → Language Models → add an OpenAI-Compatible provider.**
 2. Set the API base to `https://api.deepseek.com`, your API key, and the model `deepseek-flash` (1M context, reads images).
@@ -215,6 +220,31 @@ Start a new chat to see a prompt change. The next start overwrites edits to thes
 ## Admins
 
 **Admin Panel → Users →** change the person's role to **Admin**. The person must sign in one time first. On a new, empty database, the first person to sign in becomes admin automatically.
+
+## API for Pao AI
+
+The school's Pao AI platform calls the agents through an OpenAI-compatible API, so any OpenAI client library works. Paths are on the site's address:
+
+| Path | What it does |
+|---|---|
+| `GET /api/v1/models` | Lists the agents: `policy-assistant` and `behaviour-assistant` |
+| `POST /api/v1/chat/completions` | Asks an agent. `model` is the agent's id. `stream: true` streams the answer as server-sent events. |
+
+- **Authentication:** create a key in **Admin Panel → API Keys**, and send it as `Authorization: Bearer <key>`.
+- **Conversation:** each request is stateless. Send the whole conversation in `messages`, with the teacher's question last. Earlier turns and system messages reach the agent as context. The agent's own system prompt always applies.
+- **Nothing is kept:** each request runs in a temporary chat that is deleted afterwards. Memory is off for the key's account, because every teacher on Pao AI shares it.
+- **Extra response fields:**
+  - `usage` has the real token counts, summed over every LLM call in the answer, plus `llm_calls`.
+  - `citations` lists the documents behind the `[n]` markers in the answer, with `number`, `title` and `link`.
+  - When streaming, both arrive in the last chunk before `[DONE]`.
+
+```bash
+curl https://<host>/api/v1/chat/completions \
+  -H "Authorization: Bearer $PAO_API_KEY" -H "Content-Type: application/json" \
+  -d '{"model": "policy-assistant", "messages": [{"role": "user", "content": "What happens if a student uses a phone in class?"}]}'
+```
+
+**Retrieval modes.** By default an agent reads all its documents for every question. The request field `pao_retrieval: "retrieval"` makes it retrieve instead. On the normal stack it opens files itself with `read_file`. On the RAG stack (`compose.rag.yaml`) it uses vector search. [tools/eval](tools/eval/README.md) compares the time and tokens of each mode.
 
 ## Chat retention and privacy
 

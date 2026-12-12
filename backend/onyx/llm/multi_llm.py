@@ -98,6 +98,7 @@ from onyx.llm.models import (
     Usage,
     resolve_reasoning_effort,
 )
+from onyx.llm.pao_usage import record_llm_usage
 from onyx.llm.prompt_cache.processor import process_with_prompt_cache
 from onyx.llm.utils import build_litellm_passthrough_kwargs, collect_credential_values
 from onyx.llm.well_known_providers.constants import VERTEX_LOCATION_KWARG
@@ -791,11 +792,14 @@ class LitellmLLM(LLM):
         """
         Track LLM usage cost for Onyx-managed API keys.
 
+        PaoTeacherAgent: also adds the usage to the current answer's meter.
+
         This is called after every LLM call completes (streaming or non-streaming).
         Cost is only tracked if:
         1. Usage limits are enabled for this deployment
         2. The API key is one of Onyx's managed default keys
         """
+        record_llm_usage(usage)
 
         from onyx.server.usage_limits import is_usage_limits_enabled
 

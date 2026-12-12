@@ -7,6 +7,7 @@ Onyx's telemetry and its Enterprise Edition (EE) are removed. See "Telemetry and
 
 Our own files (no merge conflicts possible): `compose.yaml`, `Dockerfile`, `.env.example`, `.github/workflows/build-images.yml` (builds our images and pushes them to GHCR), `CUSTOMIZATIONS.md`,
 `backend/onyx/seeding/pao_agents.py`, `backend/onyx/seeding/pao_prompts/`, `backend/onyx/db/pao.py`,
+`backend/onyx/server/pao_openai/` (the OpenAI-compatible API for Pao AI), `backend/onyx/llm/pao_usage.py` (per-answer token meter), `backend/onyx/chat/pao_retrieval.py` (retrieval-mode switch), `backend/tests/unit/onyx/server/test_pao_openai_api.py`, `compose.rag.yaml`, `tools/eval/`,
 `web/public/paoteacheragent.svg`, `web/public/yk-pao-logo.png`, `web/src/app/app/components/OnboardingCard.tsx` (and its test), `web/src/app/app/plugins/layout.tsx` (redirects users without admin-panel access to `/app`), `web/src/app/css/paoteacheragent.css`, `web/src/app/fonts/` (woff2 files for Google Sans and DM Mono, with their OFL license texts).
 
 ## Upstream files changed
@@ -40,6 +41,10 @@ Our own files (no merge conflicts possible): `compose.yaml`, `Dockerfile`, `.env
 | `web/src/i18n/messages/{es,pt,fr,de,ja,ko,ar}.json` | **Deleted** | The school ships English and Simplified Chinese only. After an upstream merge, `git rm` these files again if upstream edited them. |
 | `web/src/i18n/config.ts` | `SUPPORTED_LOCALES` is `["en", "zh"]`; no right-to-left or Arabic-digit locales; two endonyms | Language picker shows two languages. The backend `SupportedLanguage` enum is unchanged and still accepts the removed ones. |
 | `web/src/i18n/**` and `web/tests/e2e/settings/language_switch.spec.ts`, `searchStateUtils.test.ts`, `GroupsPage/__tests__/utils.test.ts`, `ChatTaskModelSettings.test.tsx` | Tests that named removed languages now use `zh`; the Arabic number and right-to-left tests are gone | Keeps the test suite green |
+| `backend/onyx/main.py` | Registers `pao_openai_router` (`/v1/models`, `/v1/chat/completions`) | API for Pao AI |
+| `backend/onyx/llm/multi_llm.py` | `_track_llm_cost` first calls `record_llm_usage(usage)` | Counts every LLM call's tokens for the answer it belongs to (API `usage`, eval) |
+| `backend/onyx/chat/process_message.py` | `extract_context_files` also takes the "files don't fit" path when `retrieval_forced()` | Lets the eval force agentic (`read_file`) or RAG retrieval on documents that would fit |
+| `backend/tests/unit/onyx/server/route_contract_manifest.json` | Two entries for the `/v1` routes (`write:chat`) | Onyx's route-permission guard |
 | `web/src/views/AppPage.tsx` | Mounts `<OnboardingCard />` under the agent heading on the chat home | Welcome card for new teachers (our file: `web/src/app/app/components/OnboardingCard.tsx`) |
 
 ## Upstream files removed

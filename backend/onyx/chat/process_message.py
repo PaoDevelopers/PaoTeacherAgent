@@ -64,6 +64,7 @@ from onyx.chat.models import (
     StreamingError,
     ToolCallResponse,
 )
+from onyx.chat.pao_retrieval import retrieval_forced
 from onyx.chat.prompt_utils import calculate_reserved_tokens
 from onyx.chat.save_chat import save_chat_turn
 from onyx.chat.stop_signal_checker import clear_stop, is_stop_requested
@@ -408,7 +409,9 @@ def extract_context_files(
         llm_max_context_window - reserved_token_count
     ) * max_llm_context_percentage
 
-    if aggregate_tokens >= max_actual_tokens:
+    # PaoTeacherAgent: forced_retrieval() treats fitting files as too big
+    # (see onyx/chat/pao_retrieval.py).
+    if aggregate_tokens >= max_actual_tokens or retrieval_forced():
         use_as_search_filter = not DISABLE_VECTOR_DB
         if DISABLE_VECTOR_DB:
             overflow_tool_metadata = [_build_tool_metadata(uf) for uf in user_files]
