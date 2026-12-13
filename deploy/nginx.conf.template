@@ -1,0 +1,30 @@
+# Pao AI's way in: HTTPS, the two API routes, and nothing else. Onyx's other
+# routes (sign-up, sign-in, admin) stay inside the Docker network.
+# nginx fills in ${PAO_AI_ALLOW} at start (see compose.api.yaml).
+server {
+    listen 443 ssl;
+    server_tokens off;
+
+    ssl_certificate     /etc/nginx/tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    allow ${PAO_AI_ALLOW};
+    deny all;
+
+    client_max_body_size 2m;
+
+    # Docker's DNS, so a restarted api_server is found again.
+    resolver 127.0.0.11 valid=10s;
+    set $api http://api_server:8080;
+
+    # Answers can take over a minute, and streamed ones must not be held back.
+    proxy_buffering off;
+    proxy_read_timeout 600s;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+
+    location = /v1/models           { proxy_pass $api; }
+    location = /v1/chat/completions { proxy_pass $api; }
+    location /                      { return 404; }
+}

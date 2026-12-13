@@ -1,0 +1,26 @@
+# API only, for the server Pao AI calls: no website, and an HTTPS proxy that
+# passes just /v1/models and /v1/chat/completions. See HOSTING_API.md.
+#
+# .env needs:
+#   COMPOSE_FILE=compose.yaml:compose.api.yaml
+#   PAO_AI_ALLOW=<Pao AI's address or network, e.g. 10.1.2.3 or 10.1.0.0/16>
+# The certificate and key go in data/tls/fullchain.pem and data/tls/privkey.pem.
+
+services:
+  web_server:
+    profiles: ["web"]
+
+  proxy:
+    image: nginx:1.29-alpine
+    ports:
+      - "${API_PORT:-443}:443"
+    environment:
+      PAO_AI_ALLOW: ${PAO_AI_ALLOW:?set PAO_AI_ALLOW in .env}
+      NGINX_ENVSUBST_FILTER: PAO_
+    volumes:
+      - ./deploy/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./data/tls:/etc/nginx/tls:ro
+    depends_on:
+      api_server:
+        condition: service_healthy
+    restart: unless-stopped
