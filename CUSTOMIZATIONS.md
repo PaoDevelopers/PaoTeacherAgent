@@ -7,7 +7,7 @@ Onyx's telemetry and its Enterprise Edition (EE) are removed. See "Telemetry and
 
 Our own files (no merge conflicts possible): `compose.yaml`, `Dockerfile`, `.env.example`, `.github/workflows/build-images.yml` (builds our images and pushes them to GHCR), `CUSTOMIZATIONS.md`,
 `backend/onyx/seeding/pao_agents.py`, `backend/onyx/seeding/pao_prompts/`, `backend/onyx/db/pao.py`,
-`backend/onyx/server/pao_openai/` (the OpenAI-compatible API for Pao AI), `backend/onyx/llm/pao_usage.py` (per-answer token meter), `backend/onyx/chat/pao_retrieval.py` (retrieval-mode switch), `backend/tests/unit/onyx/server/test_pao_openai_api.py`, `compose.rag.yaml`, `tools/eval/`,
+`backend/onyx/server/pao_openai/` (the OpenAI-compatible API for Pao AI), `backend/onyx/llm/pao_usage.py` (per-answer token meter), `backend/onyx/chat/pao_retrieval.py` (retrieval-mode switch), `backend/tests/unit/onyx/server/test_pao_openai_api.py`, `compose.rag.yaml`, `compose.api.yaml`, `deploy/`, `tools/eval/`,
 `web/public/paoteacheragent.svg`, `web/public/yk-pao-logo.png`, `web/src/app/app/components/OnboardingCard.tsx` (and its test), `web/src/app/app/plugins/layout.tsx` (redirects users without admin-panel access to `/app`), `web/src/app/css/paoteacheragent.css`, `web/src/app/fonts/` (woff2 files for Google Sans and DM Mono, with their OFL license texts).
 
 ## Upstream files changed

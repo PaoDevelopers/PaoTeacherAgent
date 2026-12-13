@@ -96,7 +96,7 @@ The real sets: Policy Assistant has 3 files (about 7k tokens), Behaviour Assista
 | rag | Behaviour | 44.8 | 37.9 | 136,290 | 4,736 | 16 | 3 |
 
 - **Full context is faster for both agents and the only mode with citations.** Agentic takes 3 to 6 LLM calls per answer.
-- **Full context sends far more tokens for Behaviour** (about 290k per answer), but nearly all of them hit the provider's prompt cache, because the documents are the same every time. Agentic sends fewer tokens, but few are cached. Which is cheaper depends on the relay's price for cached tokens.
+- **Full context sends far more tokens for Behaviour** (about 290k per answer). The table shows medians, where nearly all are cached, but 4 of the 12 full-context Behaviour answers got no cache, so on average about a third is uncached (about 97k). Agentic averages about 62k uncached, so it is the cheaper of the two for Behaviour.
 - **For Policy, full context wins on every measure.**
 - **RAG** (OpenSearch plus the nomic embedding model, run on 2026-12-12) is slower than full context and makes the most model calls: 9 to 16 per answer, because the model keeps searching before it answers. Its token use is lower than full context for Behaviour but higher than agentic, and few of its tokens are cached. It does cite documents, but fewer than full context.
 - **Cost of running it:** RAG needs OpenSearch (2 GB of memory), two model servers and a background worker, about 4 GB of images, and indexing the 21 real files took about 40 minutes on a laptop CPU. Full context and agentic need none of that.

@@ -223,14 +223,14 @@ Start a new chat to see a prompt change. The next start overwrites edits to thes
 
 ## API for Pao AI
 
-The school's Pao AI platform calls the agents through an OpenAI-compatible API, so any OpenAI client library works. Paths are on the site's address:
+The school's Pao AI platform calls the agents through an OpenAI-compatible API, so any OpenAI client library works. The server Pao AI calls has no website ([HOSTING_API.md](HOSTING_API.md)), so its paths start at `/v1`. With the website running, they are on the site's address under `/api`:
 
 | Path | What it does |
 |---|---|
 | `GET /api/v1/models` | Lists the agents: `policy-assistant` and `behaviour-assistant` |
 | `POST /api/v1/chat/completions` | Asks an agent. `model` is the agent's id. `stream: true` streams the answer as server-sent events. |
 
-- **Authentication:** create a key in **Admin Panel → API Keys**, and send it as `Authorization: Bearer <key>`.
+- **Authentication:** create a key in **Admin Panel → API Keys** (or, with no website, with the command in [HOSTING_API.md](HOSTING_API.md)), and send it as `Authorization: Bearer <key>`.
 - **Conversation:** each request is stateless. Send the whole conversation in `messages`, with the teacher's question last. Earlier turns and system messages reach the agent as context. The agent's own system prompt always applies.
 - **Nothing is kept:** each request runs in a temporary chat that is deleted afterwards. Memory is off for the key's account, because every teacher on Pao AI shares it.
 - **Extra response fields:**
