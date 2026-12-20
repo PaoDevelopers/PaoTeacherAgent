@@ -4,7 +4,8 @@
 - Each agent's knowledge files are synced from a folder (PAO_KNOWLEDGE_DIR/<folder>):
   new or changed files are uploaded, removed files are detached. Files an admin
   attaches in the agent editor are kept.
-- The DeepSeek provider is added from DEEPSEEK_API_KEY when no chat model exists.
+- The DeepSeek provider is added from DEEPSEEK_API_KEY, DEEPSEEK_ENDPOINT and
+  DEEPSEEK_MODEL when no chat model exists, and kept in line with them after that.
 - Onyx's default assistant is turned off.
 """
 
@@ -21,10 +22,12 @@ from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
 
 from onyx.background.task_utils import drain_processing_loop
+from onyx.configs.app_configs import DISABLE_VECTOR_DB
 from onyx.configs.constants import ANONYMOUS_USER_EMAIL
 from onyx.db.enums import LLMModelFlowType
 from onyx.db.llm import (
     fetch_default_model,
+    fetch_existing_llm_provider,
     update_default_model,
     update_default_vision_provider,
     upsert_llm_provider,
@@ -33,7 +36,7 @@ from onyx.db.models import StarterMessage
 from onyx.db.pao import get_persona_id_by_name, pin_persona_for_existing_users
 from onyx.db.persona import get_persona_by_id, upsert_persona
 from onyx.db.projects import create_user_files
-from onyx.db.tools import get_tool_by_name
+from onyx.db.tools import get_builtin_tool, get_tool_by_name
 from onyx.db.users import get_user_by_email
 from onyx.file_processing.file_types import guess_mime_type
 from onyx.key_value_store.factory import get_kv_store
@@ -44,6 +47,7 @@ from onyx.server.manage.llm.models import (
     ModelConfigurationUpsertRequest,
 )
 from onyx.server.settings.store import load_settings, store_settings
+from onyx.tools.tool_implementations.search.search_tool import SearchTool
 from onyx.utils.logger import setup_logger
 from shared_configs.contextvars import get_current_tenant_id
 
@@ -52,7 +56,25 @@ logger = setup_logger()
 PROMPTS_DIR = Path(__file__).parent / "pao_prompts"
 KNOWLEDGE_DIR = Path(os.environ.get("PAO_KNOWLEDGE_DIR", "/app/pao_knowledge"))
 DEEPSEEK_API_KEY = os.environ.get("DEEPSEEK_API_KEY", "")
-DEEPSEEK_MODEL = "deepseek-flash"
+DEEPSEEK_MODEL = os.environ.get("DEEPSEEK_MODEL", "").strip() or "deepseek-flash"
+DEEPSEEK_MAX_INPUT_TOKENS = int(
+    os.environ.get("DEEPSEEK_MAX_INPUT_TOKENS", "").strip() or 1_048_576
+)
+DEEPSEEK_PROVIDER_NAME = "DeepSeek"
+
+
+def deepseek_api_base(endpoint: str) -> str:
+    """The base URL the OpenAI client wants ('.../v1'), from DEEPSEEK_ENDPOINT.
+
+    Accepts a full chat-completions URL, since relays often show that one.
+    """
+    base = endpoint.strip().rstrip("/") or "https://api.deepseek.com"
+    for suffix in ("/chat/completions", "/completions"):
+        base = base.removesuffix(suffix)
+    return base
+
+
+DEEPSEEK_API_BASE = deepseek_api_base(os.environ.get("DEEPSEEK_ENDPOINT", ""))
 # The persona -> {file name: {sha256, user_file id}} of the files this module attached.
 KV_MANAGED_FILES = "pao_seeded_knowledge_files"
 # Images reach the model as if the teacher sent them; .doc has no text extractor.
@@ -91,22 +113,30 @@ AGENTS: list[dict[str, Any]] = [
 
 
 def _ensure_deepseek(db_session: Session) -> None:
-    if not DEEPSEEK_API_KEY or fetch_default_model(db_session, LLMModelFlowType.CHAT):
+    """Add, or bring in line with .env, the provider named DeepSeek.
+
+    A deployment whose admin set up a different default provider is left alone.
+    """
+    if not DEEPSEEK_API_KEY:
+        return
+    existing = fetch_existing_llm_provider(DEEPSEEK_PROVIDER_NAME, db_session)
+    if existing is None and fetch_default_model(db_session, LLMModelFlowType.CHAT):
         return
     provider = upsert_llm_provider(
         llm_provider_upsert_request=LLMProviderUpsertRequest(
-            name="DeepSeek",
+            id=existing.id if existing else None,
+            name=DEEPSEEK_PROVIDER_NAME,
             provider=LlmProviderNames.OPENAI_COMPATIBLE,
             api_key=DEEPSEEK_API_KEY,
             api_key_changed=True,
-            api_base="https://api.deepseek.com",
+            api_base=DEEPSEEK_API_BASE,
             is_public=True,
             model_configurations=[
                 ModelConfigurationUpsertRequest(
                     name=DEEPSEEK_MODEL,
-                    display_name="DeepSeek Flash",
+                    display_name="DeepSeek",
                     is_visible=True,
-                    max_input_tokens=1_048_576,
+                    max_input_tokens=DEEPSEEK_MAX_INPUT_TOKENS,
                     supports_image_input=True,
                 )
             ],
@@ -172,7 +202,11 @@ def seed_pao_agents(db_session: Session) -> None:
     except KvKeyNotFoundError:
         all_managed = {}
 
-    read_file_tool = get_tool_by_name("read_file", db_session)
+    # No vector DB: the model opens files itself with read_file. With one, Onyx
+    # offers search instead and hides read_file.
+    read_file_id = (
+        get_tool_by_name("read_file", db_session).id if DISABLE_VECTOR_DB else None
+    )
     any_uploaded = False
     for agent in AGENTS:
         persona_id = get_persona_id_by_name(db_session, agent["name"])
@@ -199,6 +233,13 @@ def seed_pao_agents(db_session: Session) -> None:
         new_ids = {m["id"] for m in new_managed.values()}
         file_ids = (current_files - old_ids) | new_ids
 
+        tool_ids = [read_file_id] if read_file_id is not None else []
+        # RAG deployments: search the agent's own files when they don't fit.
+        # Onyx offers the search tool only once a file exists, so this is checked
+        # after the files above are uploaded (the first start has none before).
+        if not DISABLE_VECTOR_DB and SearchTool.is_available(db_session):
+            tool_ids.append(get_builtin_tool(db_session, SearchTool).id)
+
         persona = upsert_persona(
             user=None,
             persona_id=persona_id,
@@ -216,7 +257,7 @@ def seed_pao_agents(db_session: Session) -> None:
             is_listed=True,
             display_priority=agent["display_priority"],
             document_set_ids=[],
-            tool_ids=[read_file_tool.id],
+            tool_ids=tool_ids,
             user_file_ids=[UUID(i) for i in sorted(file_ids)],
             db_session=db_session,
         )

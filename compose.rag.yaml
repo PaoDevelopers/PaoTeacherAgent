@@ -1,0 +1,101 @@
+# RAG stack, for comparing retrieval modes (see tools/eval/README.md).
+#
+# An override for compose.yaml that turns Onyx's vector search back on: an
+# OpenSearch index, the embedding model servers, and the background workers that
+# index the agents' files. It runs as a separate project with its own database
+# and data folder (./data/rag), so the normal deployment is not touched.
+#
+#   WEB_PORT=8081 docker compose -p pao-rag -f compose.yaml -f compose.rag.yaml up -d
+#
+# Needs a CPU with AVX and about 8 GB of free RAM more than the normal stack
+# (OpenSearch takes a 2 GB heap; the model servers load embedding models).
+
+services:
+  api_server:
+    environment:
+      DISABLE_VECTOR_DB: "false"
+      # The Postgres cache only works without the vector DB; Celery needs Redis.
+      CACHE_BACKEND: redis
+      POSTGRES_URL: postgresql://postgres:${RAG_POSTGRES_PASSWORD:-pao-rag}@relational_db:5432/postgres
+      OPENSEARCH_HOST: opensearch
+      OPENSEARCH_ADMIN_PASSWORD: ${OPENSEARCH_ADMIN_PASSWORD:-StrongPassword123!}
+      MODEL_SERVER_HOST: inference_model_server
+    depends_on:
+      relational_db:
+        condition: service_healthy
+      opensearch:
+        condition: service_started
+      inference_model_server:
+        condition: service_started
+
+  background:
+    image: ghcr.io/paodevelopers/paoteacheragent-backend:latest
+    command: /app/scripts/supervisord_entrypoint.sh
+    env_file: .env
+    environment:
+      DISABLE_VECTOR_DB: "false"
+      FILE_STORE_BACKEND: postgres
+      CACHE_BACKEND: redis
+      AUTH_BACKEND: postgres
+      REDIS_HOST: cache
+      POSTGRES_URL: postgresql://postgres:${RAG_POSTGRES_PASSWORD:-pao-rag}@relational_db:5432/postgres
+      OPENSEARCH_HOST: opensearch
+      OPENSEARCH_ADMIN_PASSWORD: ${OPENSEARCH_ADMIN_PASSWORD:-StrongPassword123!}
+      MODEL_SERVER_HOST: inference_model_server
+      INDEXING_MODEL_SERVER_HOST: indexing_model_server
+      API_SERVER_HOST: api_server
+    depends_on:
+      api_server:
+        condition: service_healthy
+      indexing_model_server:
+        condition: service_started
+    restart: unless-stopped
+
+  relational_db:
+    image: postgres:15.2-alpine
+    command: -c max_connections=250
+    shm_size: 1g
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${RAG_POSTGRES_PASSWORD:-pao-rag}
+    volumes:
+      - ./data/rag/postgres:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+
+  opensearch:
+    image: opensearchproject/opensearch:3.6.0
+    environment:
+      - discovery.type=single-node
+      - OPENSEARCH_INITIAL_ADMIN_PASSWORD=${OPENSEARCH_ADMIN_PASSWORD:-StrongPassword123!}
+      - bootstrap.memory_lock=true
+      # Without this, OpenSearch makes its indices read-only when the host disk is
+      # over 95% full, even with many GB free. Remove it on a server with a roomy disk.
+      - cluster.routing.allocation.disk.threshold_enabled=false
+      - "OPENSEARCH_JAVA_OPTS=-Xms2g -Xmx2g"
+    volumes:
+      - ./data/rag/opensearch:/usr/share/opensearch/data
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    restart: unless-stopped
+
+  inference_model_server:
+    image: onyxdotapp/onyx-model-server:${IMAGE_TAG:-v5.0.1}
+    volumes:
+      - ./data/rag/huggingface:/app/.cache/huggingface/
+    restart: unless-stopped
+
+  indexing_model_server:
+    image: onyxdotapp/onyx-model-server:${IMAGE_TAG:-v5.0.1}
+    environment:
+      INDEXING_ONLY: "True"
+    volumes:
+      - ./data/rag/huggingface-indexing:/app/.cache/huggingface/
+    restart: unless-stopped
